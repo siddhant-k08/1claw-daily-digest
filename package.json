@@ -1,0 +1,16 @@
+{
+  "name": "1claw-daily-digest",
+  "version": "1.0.0",
+  "description": "Daily AI news digest powered by 1Claw runtime secret injection, GitHub Actions, and Gemini",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node digest.mjs",
+    "digest": "node digest.mjs",
+    "leak-check": "node scripts/leak-check.mjs",
+    "test": "node --test test/digest.test.mjs"
+  },
+  "license": "MIT"
+}
