@@ -1,0 +1,104 @@
+name: Daily AI Digest
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: 'News topic for the daily digest'
+        required: false
+        default: 'AI security'
+      provider:
+        description: 'News API provider (gnews, newsapi, or newsdata)'
+        required: false
+        default: 'gnews'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  digest:
+    name: digest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fetch runtime secrets from 1Claw
+        id: oneclaw
+        uses: 1clawAI/1claw-action@v1
+        with:
+          api-key: ${{ secrets.ONECLAW_AGENT_API_KEY }}
+          mask: 'true'
+          secrets: |
+            NEWS_API_KEY=${{ secrets.ONECLAW_VAULT_ID || vars.ONECLAW_VAULT_ID }}/api-keys/news
+            GEMINI_API_KEY=${{ secrets.ONECLAW_VAULT_ID || vars.ONECLAW_VAULT_ID }}/api-keys/gemini
+
+      - name: Generate daily digest
+        env:
+          DIGEST_TOPIC: ${{ inputs.topic || 'AI security' }}
+          NEWS_API_PROVIDER: ${{ inputs.provider || 'gnews' }}
+        run: |
+          set -o pipefail
+          node digest.mjs 2>&1 | tee digest-run.log
+
+      - name: Commit daily digest to repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add digests/
+          if git diff --cached --quiet; then
+            echo "No digest file changes to commit."
+          else
+            git commit -m "chore(digest): add daily digest for $(date -u +%F)"
+            git push
+          fi
+
+      - name: Upload run log for leak-check
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-run-log
+          path: digest-run.log
+          retention-days: 1
+
+  leak-check:
+    name: leak-check
+    needs: digest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Download digest run log artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: digest-run-log
+
+      - name: Fetch masked secrets for leak verification
+        uses: 1clawAI/1claw-action@v1
+        with:
+          api-key: ${{ secrets.ONECLAW_AGENT_API_KEY }}
+          mask: 'true'
+          secrets: |
+            NEWS_API_KEY=${{ secrets.ONECLAW_VAULT_ID || vars.ONECLAW_VAULT_ID }}/api-keys/news
+            GEMINI_API_KEY=${{ secrets.ONECLAW_VAULT_ID || vars.ONECLAW_VAULT_ID }}/api-keys/gemini
+
+      - name: Verify zero secret leaks in logs and outputs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ONECLAW_AGENT_API_KEY: ${{ secrets.ONECLAW_AGENT_API_KEY }}
+          TARGET_JOB_NAME: digest
+        run: node scripts/leak-check.mjs

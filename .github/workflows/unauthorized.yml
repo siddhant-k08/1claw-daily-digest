@@ -1,0 +1,23 @@
+name: Unauthorized Access Policy Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  denied-secret-fetch:
+    name: attempt-unauthorized-secret
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Attempt unauthorized fetch for api-keys/prod-db (expected to fail)
+        uses: 1clawAI/1claw-action@v1
+        with:
+          api-key: ${{ secrets.ONECLAW_AGENT_API_KEY }}
+          mask: 'true'
+          secrets: |
+            PROD_DB_URL=${{ secrets.ONECLAW_VAULT_ID || vars.ONECLAW_VAULT_ID }}/api-keys/prod-db
